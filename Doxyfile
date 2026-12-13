@@ -1,0 +1,14 @@
+PROJECT_NAME = "Прокат спортивного инвентаря"
+OUTPUT_DIRECTORY = build/doxygen
+INPUT = include source README.md
+FILE_PATTERNS = *.h *.cpp *.md
+USE_MDFILE_AS_MAINPAGE = README.md
+OUTPUT_LANGUAGE = Russian
+INPUT_ENCODING = UTF-8
+RECURSIVE = YES
+EXTRACT_ALL = YES
+GENERATE_HTML = YES
+GENERATE_LATEX = NO
+HAVE_DOT = NO
+QUIET = YES
+EXCLUDE = source/tests
