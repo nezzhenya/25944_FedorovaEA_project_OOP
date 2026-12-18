@@ -1,6 +1,4 @@
 #include "dialogs.h"
-#include "report.h"
-#include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -129,7 +127,7 @@ int editRecord(QWidget* owner, Controller& app, bool person, int id) {
         auto code = form.field("Инвентарный номер", i.code);
         code->setObjectName("code");
         code->setMaxLength(24);
-        code->setPlaceholderText("SK-001");
+        code->setPlaceholderText("L001");
         auto name = form.field("Название", i.name);
         name->setObjectName("name");
         auto category = form.field("Категория", i.category);
@@ -156,7 +154,7 @@ int issue(QWidget* owner, Controller& app, int client, int item) {
     for (const auto& [id, c] : d.clients().rows())
         people->addItem(text(c.name) + "   " + text(c.phone), id);
     for (const auto& [id, i] : d.items().rows())
-        if (!i.service && !d.busy(id))
+        if (!d.busy(id))
             gear->addItem(text(i.code) + "   " + text(i.name) + "   " + rub(i.rate) + "/сут.", id);
     if (!gear->count())
         throw Invalid("Нет свободного инвентаря. Добавьте вещь или оформите возврат.");
@@ -206,19 +204,6 @@ int issue(QWidget* owner, Controller& app, int client, int item) {
     return ok ? result : 0;
 }
 
-bool extend(QWidget* owner, Controller& app, int id) {
-    const auto c = app.desk().contracts().get(id);
-    Form form(owner, "Продление договора № " + QString::number(id));
-    form.line("Инвентарь", text(c.terms().title));
-    form.line("Вернуть до", text(date(c.due())));
-    auto days = form.number("Добавить суток", Contract::maxDays - c.days());
-    auto amount = form.line("Доплата", rub(c.terms().rate));
-    QObject::connect(days, qOverload<int>(&QSpinBox::valueChanged), &form,
-                     [&](int n) { amount->setText(rub(Money(n) * c.terms().rate)); });
-    return form.save("Продлить",
-                     [&] { app.change([&](RentalDesk& d) { d.extend(id, days->value(), now()); }); });
-}
-
 bool receive(QWidget* owner, Controller& app, int id) {
     const auto c = app.desk().contracts().get(id);
     Form form(owner, "Возврат по договору № " + QString::number(id));
@@ -227,8 +212,6 @@ bool receive(QWidget* owner, Controller& app, int id) {
     form.line("Срок возврата", text(date(c.due())));
     auto amount = c.fine(now());
     auto value = form.line("Штраф", rub(amount));
-    auto damaged = new QCheckBox("Отправить на обслуживание", &form);
-    form.rows->addRow(damaged);
     return form.save("Принять возврат", [&] {
         auto time = now();
         if (amount != c.fine(time)) {
@@ -236,9 +219,29 @@ bool receive(QWidget* owner, Controller& app, int id) {
             value->setText(rub(amount));
             throw Conflict("Штраф изменился. Проверьте сумму и подтвердите возврат ещё раз.");
         }
-        app.change([&](RentalDesk& d) { d.receive(id, time, damaged->isChecked()); });
+        app.change([&](RentalDesk& d) { d.receive(id, time); });
     });
 }
+namespace {
+void saveContract(QWidget* owner, const Contract& contract) {
+    QFileDialog chooser(owner, "Сохранить договор");
+    chooser.setAcceptMode(QFileDialog::AcceptSave);
+    chooser.setDefaultSuffix("html");
+    chooser.setNameFilter("Документ (*.html)");
+    chooser.selectFile("contract-" + QString::number(contract.id()) + ".html");
+    if (!chooser.exec())
+        return;
+    auto path = chooser.selectedFiles().first();
+    if (!path.endsWith(".html", Qt::CaseInsensitive))
+        throw Invalid("Сохраните договор с расширением .html.");
+    const auto body = contractHtml(contract, now());
+    QSaveFile file(path);
+    auto size = static_cast<qint64>(body.size());
+    if (!file.open(QIODevice::WriteOnly) || file.write(body.data(), size) != size || !file.commit())
+        throw Error("Не удалось записать файл. Проверьте путь и права доступа.");
+}
+} // namespace
+
 void details(QWidget* owner, const RentalDesk& desk, int id) {
     const auto& c = desk.contracts().get(id);
     const auto& t = c.terms();
@@ -259,28 +262,7 @@ void details(QWidget* owner, const RentalDesk& desk, int id) {
     if (c.paid())
         form.line("Оплачен", text(date(*c.paid())));
     form.closeButton("Закрыть");
-    form.action("Сохранить договор", [&] { exportFile(&form, desk, false, id); }, false);
+    form.action("Сохранить HTML", [&] { saveContract(&form, c); }, false);
     form.exec();
-}
-bool exportFile(QWidget* owner, const RentalDesk& desk, bool csv, int id) {
-    QFileDialog chooser(owner, "Сохранить отчёт");
-    chooser.setAcceptMode(QFileDialog::AcceptSave);
-    chooser.setDefaultSuffix(csv ? "csv" : "html");
-    chooser.setNameFilter(csv ? "Таблица (*.csv)" : "Документ (*.html)");
-    chooser.selectFile(id    ? "contract-" + QString::number(id) + ".html"
-                       : csv ? "rentals.csv"
-                             : "rentals.html");
-    if (!chooser.exec())
-        return false;
-    auto path = chooser.selectedFiles().first();
-    if (!path.endsWith(csv ? ".csv" : ".html", Qt::CaseInsensitive))
-        throw Invalid("Сохраните отчёт с предложенным расширением.");
-    auto body = csv ? CsvReport().build(desk, now())
-                    : HtmlReport().build(desk, now(), id ? std::optional<int>(id) : std::nullopt);
-    QSaveFile file(path);
-    auto size = static_cast<qint64>(body.size());
-    if (!file.open(QIODevice::WriteOnly) || file.write(body.data(), size) != size || !file.commit())
-        throw Error("Не удалось записать файл. Проверьте путь и права доступа.");
-    return true;
 }
 } // namespace rental

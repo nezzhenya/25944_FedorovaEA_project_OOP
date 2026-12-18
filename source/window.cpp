@@ -127,10 +127,9 @@ Window::Window(const std::filesystem::path& dir) : app(dir) {
                "Закрыты", "Штраф оплачен"});
     setupPage(Equipment, "Инвентарь",
               {"Код", "Название", "Категория", "За сутки", "Состояние", "Договор"},
-              {"Весь инвентарь", "Свободен", "Выдан", "На обслуживании"});
+              {"Весь инвентарь", "Свободен", "Выдан"});
     setupPage(People, "Клиенты", {"№", "Имя и фамилия", "Телефон", "Договоров", "На руках", "Долг"},
               {});
-    setupPage(Reports, "Отчёты", {"Показатель", "Значение", "Что учитывается"}, {});
     setupActions();
     auto bottom = new QHBoxLayout;
     message = labelFor("Изменения сохраняются автоматически");
@@ -165,42 +164,37 @@ void Window::setupPage(Page page, const QString& title, const QStringList& colum
     auto& view = views[page];
     auto bar = new QHBoxLayout;
     layout->addLayout(bar);
-    if (page != Reports) {
-        view.search = new QLineEdit;
-        view.search->setObjectName("search" + num(page));
-        view.search->setClearButtonEnabled(true);
-        view.search->setPlaceholderText(page == Contracts   ? "Поиск по договору, клиенту или вещи"
-                                        : page == Equipment ? "Код, название или категория"
-                                                            : "Имя или телефон клиента");
-        view.search->setMinimumHeight(29);
-        bar->addWidget(view.search, 1);
-        view.filter = new QComboBox;
-        view.filter->setObjectName("filter" + num(page));
-        view.filter->addItems(filters);
-        view.filter->setMinimumHeight(29);
-        if (filters.isEmpty())
-            view.filter->hide();
-        bar->addWidget(view.filter);
-        if (page == Contracts) {
-            historyReset = button(bar, "Снять отбор по клиенту", "clearHistory", [this] {
-                clientFilter = 0;
-                refresh();
-            });
-            button(bar, "Новая выдача", "issue", [this] { issueNew(clientFilter); });
-        } else {
-            button(bar, page == People ? "Добавить клиента" : "Добавить инвентарь", "new" + num(page),
-                   [this, page] { modify(page == People, 0); });
-        }
-        auto reload = [this, page] {
-            fill(page, now());
-            updateActions();
-        };
-        connect(view.search, &QLineEdit::textChanged, this, reload);
-        connect(view.filter, qOverload<int>(&QComboBox::currentIndexChanged), this, reload);
+    view.search = new QLineEdit;
+    view.search->setObjectName("search" + num(page));
+    view.search->setClearButtonEnabled(true);
+    view.search->setPlaceholderText(page == Contracts   ? "Поиск по договору, клиенту или вещи"
+                                    : page == Equipment ? "Код, название или категория"
+                                                        : "Имя или телефон клиента");
+    view.search->setMinimumHeight(29);
+    bar->addWidget(view.search, 1);
+    view.filter = new QComboBox;
+    view.filter->setObjectName("filter" + num(page));
+    view.filter->addItems(filters);
+    view.filter->setMinimumHeight(29);
+    if (filters.isEmpty())
+        view.filter->hide();
+    bar->addWidget(view.filter);
+    if (page == Contracts) {
+        historyReset = button(bar, "Снять отбор по клиенту", "clearHistory", [this] {
+            clientFilter = 0;
+            refresh();
+        });
+        button(bar, "Новая выдача", "issue", [this] { issueNew(clientFilter); });
     } else {
-        bar->addWidget(labelFor("Сводка по всем договорам"));
-        bar->addStretch();
+        button(bar, page == People ? "Добавить клиента" : "Добавить инвентарь", "new" + num(page),
+               [this, page] { modify(page == People, 0); });
     }
+    auto reload = [this, page] {
+        fill(page, now());
+        updateActions();
+    };
+    connect(view.search, &QLineEdit::textChanged, this, reload);
+    connect(view.filter, qOverload<int>(&QComboBox::currentIndexChanged), this, reload);
     auto g = view.grid = new QTableWidget(0, columns.size());
     g->setObjectName("table" + num(page));
     g->setItemDelegate(new TableSpacing(g));
@@ -219,26 +213,23 @@ void Window::setupPage(Page page, const QString& title, const QStringList& colum
     head->setMinimumSectionSize(53);
     head->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     head->setSectionResizeMode(QHeaderView::ResizeToContents);
-    head->setSectionResizeMode(page == Reports ? 2 : 1, QHeaderView::Stretch);
+    head->setSectionResizeMode(1, QHeaderView::Stretch);
     if (page == Contracts)
         head->setSectionResizeMode(2, QHeaderView::Stretch);
     if (page == Equipment)
         head->setSectionResizeMode(2, QHeaderView::Stretch);
-    if (page != Reports) {
-        g->sortItems(page == Contracts ? 3 : 1, Qt::AscendingOrder);
-        g->setSortingEnabled(true);
-        connect(g, &QTableWidget::itemSelectionChanged, this, [this] { updateActions(); });
-        connect(g, &QTableWidget::cellDoubleClicked, this, [this, page] {
-            auto id = views[page].selected();
-            if (!id)
-                return;
-            if (page == Contracts)
-                card->click();
-            else
-                edit[page - 1]->click();
-        });
-    } else
-        g->setSelectionMode(QAbstractItemView::NoSelection);
+    g->sortItems(page == Contracts ? 3 : 1, Qt::AscendingOrder);
+    g->setSortingEnabled(true);
+    connect(g, &QTableWidget::itemSelectionChanged, this, [this] { updateActions(); });
+    connect(g, &QTableWidget::cellDoubleClicked, this, [this, page] {
+        auto id = views[page].selected();
+        if (!id)
+            return;
+        if (page == Contracts)
+            card->click();
+        else
+            edit[page - 1]->click();
+    });
     layout->addWidget(g, 1);
     view.note = labelFor("");
     view.note->setWordWrap(true);
@@ -254,13 +245,6 @@ void Window::setupActions() {
     auto row = views[Contracts].actions;
     card = button(row, "Открыть договор", "details",
                   [this] { details(this, app.desk(), views[Contracts].selected()); });
-    renew = button(row, "Продлить", "extend", [this] {
-        int id = views[Contracts].selected();
-        if (extend(this, app, id)) {
-            refresh();
-            message->setText("Договор продлён");
-        }
-    });
     row->addStretch();
     take = button(row, "Принять возврат", "receive", [this] {
         int id = views[Contracts].selected();
@@ -270,10 +254,10 @@ void Window::setupActions() {
             message->setText("Возврат принят. Штраф " + rub(fine));
         }
     });
-    pay = button(row, "Оплатить штраф", "pay", [this] {
+    pay = button(row, "Отметить оплату", "pay", [this] {
         int id = views[Contracts].selected();
         auto amount = app.desk().contracts().get(id).fine(now());
-        if (!confirm(this, "Оплата штрафа",
+        if (!confirm(this, "Отметка об оплате",
                      "Подтвердить получение " + rub(amount) + " по договору № " + num(id) + "?",
                      "Подтвердить"))
             return;
@@ -303,18 +287,6 @@ void Window::setupActions() {
         actions->addStretch();
     }
     auto equipment = views[Equipment].actions;
-    repair = button(equipment, "На обслуживание", "repair", [this] {
-        auto id = views[Equipment].selected();
-        auto i = app.desk().items().get(id);
-        if (!confirm(this, "Обслуживание",
-                     text(i.name) + " · " + text(i.code) + "\n" +
-                         (i.service ? "Вернуть в прокат?" : "Отправить на обслуживание?"),
-                     "Подтвердить"))
-            return;
-        app.change([&](RentalDesk& d) { d.maintenance(id, !i.service); });
-        refresh();
-        message->setText(i.service ? "Вещь снова доступна" : "Инвентарь на обслуживании");
-    });
     issueItem = button(equipment, "Выдать", "issueItem", [this] {
         int id = views[Equipment].selected();
         for (const auto& [key, c] : app.desk().contracts().rows())
@@ -332,13 +304,6 @@ void Window::setupActions() {
     });
     issuePerson = button(views[People].actions, "Новая выдача", "issuePerson",
                          [this] { issueNew(views[People].selected()); });
-    auto reports = views[Reports].actions;
-    reports->addStretch();
-    for (bool csv : {false, true})
-        button(reports, csv ? "Сохранить CSV" : "Сохранить HTML", csv ? "csv" : "html", [this, csv] {
-            if (exportFile(this, app.desk(), csv))
-                message->setText("Реестр сохранён");
-        });
 }
 void Window::fill(Page page, Minute at) {
     auto& view = views[page];
@@ -382,7 +347,7 @@ void Window::fill(Page page, Minute at) {
             }
         }
         note =
-            "Выберите договор для продления, возврата или оплаты. Двойной щелчок открывает карточку.";
+            "Выберите договор для возврата или отметки об оплате. Двойной щелчок открывает карточку.";
         if (clientFilter)
             note = "История клиента — " + text(d.clients().get(clientFilter).name);
         if (d.contracts().rows().empty() && !clientFilter)
@@ -395,15 +360,13 @@ void Window::fill(Page page, Minute at) {
                 issued[c.terms().item] = id;
         for (const auto& [id, i] : d.items().rows()) {
             int k = issued[id];
-            int state = i.service ? 3 : k ? 2 : 1;
+            int state = k ? 2 : 1;
             if ((filter && state != filter) || !match(text(i.name + " " + i.code + " " + i.category)))
                 continue;
             append(g, id,
                    {Cell(text(i.code)), Cell(text(i.name)), Cell(text(i.category)),
                     Cell(rub(i.rate), i.rate),
-                    Cell(i.service ? "На обслуживании"
-                         : k       ? "Выдан"
-                                   : "Свободен"),
+                    Cell(k ? "Выдан" : "Свободен"),
                     Cell(k ? "№ " + num(k) : "—", k)});
         }
         note = "Изменение тарифа действует только для новых договоров.";
@@ -431,21 +394,6 @@ void Window::fill(Page page, Minute at) {
                     Cell(rub(s.debt), s.debt)});
         }
         note = "История включает закрытые договоры. Удалять можно только клиентов без договоров.";
-    } else {
-        auto s = d.summary(at);
-        auto line = [&](QString key, QString value, QString description) {
-            append(g, 0, {Cell(key), Cell(value), Cell(description)});
-        };
-        line("Договоры", num(d.contracts().rows().size()), "Всего с начала работы");
-        line("Свободный инвентарь", num(s.available), "Доступен для новой выдачи");
-        line("На руках", num(s.active), "Все невозвращённые вещи");
-        line("Просрочено", num(s.overdue), "Вещи, которые не вернули вовремя");
-        line("Стоимость проката", rub(s.rent), "По всем договорам с учётом продлений");
-        line("Предварительные штрафы", rub(s.estimate), "Продолжают расти до возврата");
-        line("Неоплаченные штрафы", rub(s.debt), "Сумма зафиксирована при возврате");
-        line("Оплаченные штрафы", rub(s.paid), "Полученные платежи по штрафам");
-        note = "Выгружаются все договоры, включая телефоны клиентов. HTML подходит для печати, CSV — "
-               "для таблиц.";
     }
     if (page == Contracts && !clientFilter && !d.contracts().rows().empty() && !filter &&
         view.search->text().isEmpty())
@@ -453,19 +401,16 @@ void Window::fill(Page page, Minute at) {
     if (!g->rowCount() && view.search && (!view.search->text().isEmpty() || filter > 0))
         note = "Совпадений нет. Измените поиск или фильтр.";
     view.note->setText(note);
-    if (page == Contracts || page == Reports) {
-        const int col = page == Contracts ? 3 : 0;
+    if (page == Contracts) {
+        const int col = 3;
         auto head = g->horizontalHeader();
         head->setSectionResizeMode(col, QHeaderView::Fixed);
-        auto width = g->fontMetrics().horizontalAdvance(page == Contracts ? "00.00.0000 00:00"
-                                                                          : "Предварительные штрафы");
+        auto width = g->fontMetrics().horizontalAdvance("00.00.0000 00:00");
         g->setColumnWidth(col, width + 26);
     }
-    if (page != Reports) {
-        g->setSortingEnabled(true);
-        select(page, previous);
-        g->verticalScrollBar()->setValue(scroll);
-    }
+    g->setSortingEnabled(true);
+    select(page, previous);
+    g->verticalScrollBar()->setValue(scroll);
 }
 void Window::select(Page page, int id) {
     auto g = views[page].grid;
@@ -496,7 +441,7 @@ void Window::refresh() {
     clock->setText(QString(app.demo() ? "Демонстрационная база" : "Рабочая база") + "     " +
                    text(date(at)));
     lastUpdate = at;
-    for (auto page : {Contracts, Equipment, People, Reports})
+    for (auto page : {Contracts, Equipment, People})
         fill(page, at);
     updateActions();
 }
@@ -505,16 +450,12 @@ void Window::updateActions() {
     int id = views[Contracts].selected();
     card->setEnabled(id);
     const auto* c = id ? &d.contracts().get(id) : nullptr;
-    renew->setEnabled(c && c->status(now()) == Status::Active && c->days() < Contract::maxDays);
     take->setEnabled(c && !c->returned());
     pay->setEnabled(c && c->status(now()) == Status::Debt);
     int item = views[Equipment].selected(), client = views[People].selected();
-    bool service = item && d.items().get(item).service;
     bool busy = item && d.busy(item);
-    issueItem->setEnabled(item && !service);
+    issueItem->setEnabled(item);
     issueItem->setText(busy ? "Открыть договор" : "Выдать");
-    repair->setEnabled(item && !busy);
-    repair->setText(service ? "Вернуть в прокат" : "На обслуживание");
     issuePerson->setEnabled(client);
     history->setEnabled(client);
     bool itemUsed = false, personUsed = false;

@@ -66,6 +66,7 @@ int main(int argc, char** argv) {
     w.show();
     app.processEvents();
     auto tabs = widget<QTabWidget>(&w, "tabs");
+    require(tabs->count() == 3, "main tabs");
     auto contracts = widget<QTableWidget>(&w, "table0");
     auto gear = widget<QTableWidget>(&w, "table1");
     auto people = widget<QTableWidget>(&w, "table2");
@@ -98,7 +99,6 @@ int main(int argc, char** argv) {
     filter->setCurrentIndex(3);
     require(contracts->rowCount() == 1 && contracts->item(0, 0)->text() == "17", "overdue");
     contracts->selectRow(0);
-    require(!widget<QPushButton>(&w, "extend")->isEnabled(), "cannot extend overdue");
     submit();
     click(&w, "receive");
     require(widget<QPushButton>(&w, "pay")->isEnabled(), "unpaid fine");
@@ -106,31 +106,23 @@ int main(int argc, char** argv) {
     click(&w, "pay");
     require(!widget<QPushButton>(&w, "pay")->isEnabled(), "paid");
     tabs->setCurrentIndex(1);
-    widget<QLineEdit>(&w, "search1")->setText("sb-002");
+    widget<QLineEdit>(&w, "search1")->setText("s002");
     require(gear->rowCount() == 1 && gear->item(0, 4)->text() == "Свободен", "available by code");
     gear->selectRow(0);
-    confirm();
-    click(&w, "repair");
-    require(!widget<QPushButton>(&w, "issueItem")->isEnabled(), "service blocks issue");
-    confirm();
-    click(&w, "repair");
+    require(widget<QPushButton>(&w, "issueItem")->isEnabled(), "returned item can be issued");
     widget<QLineEdit>(&w, "search1")->clear();
     app.processEvents();
     capture(&w, "inventory");
     tabs->setCurrentIndex(2);
     app.processEvents();
     capture(&w, "people");
-    widget<QLineEdit>(&w, "search2")->setText("соколова");
+    widget<QLineEdit>(&w, "search2")->setText("чеботников");
     require(people->rowCount() == 1, "client filter");
     people->selectRow(0);
     click(&w, "history");
     require(contracts->rowCount() == 1 && contracts->item(0, 0)->text() == "17", "client history");
     click(&w, "clearHistory");
     require(contracts->rowCount() == 6, "clear history");
-    tabs->setCurrentIndex(3);
-    app.processEvents();
-    capture(&w, "reports");
-    require(widget<QTableWidget>(&w, "table3")->rowCount() == 8, "summary");
     confirm();
     click(&w, "reset");
     click(&w, "mode");
@@ -147,8 +139,8 @@ int main(int argc, char** argv) {
     submit([](QWidget* f) {
         widget<QLineEdit>(f, "name")->setText("Беговые лыжи");
         widget<QLineEdit>(f, "category")->setText("Лыжи");
-        widget<QLineEdit>(f, "code")->setText("SK-001");
-        f->findChild<QSpinBox*>()->setValue(720);
+        widget<QLineEdit>(f, "code")->setText("L001");
+        f->findChild<QSpinBox*>()->setValue(800);
     });
     click(&w, "new1");
     submit([](QWidget* f) {
@@ -156,16 +148,13 @@ int main(int argc, char** argv) {
         capture(f, "issue");
     });
     click(&w, "issueItem");
-    require(contracts->rowCount() == 1 && contracts->item(0, 4)->data(Qt::UserRole + 1).toInt() == 1440,
+    require(contracts->rowCount() == 1 && contracts->item(0, 4)->data(Qt::UserRole + 1).toInt() == 1600,
             "issued");
-    submit();
-    click(&w, "extend");
-    require(contracts->item(0, 4)->data(Qt::UserRole + 1).toInt() == 2160, "extension");
     submit();
     click(&w, "receive");
     click(&w, "reload");
     rental::Controller reopened(path);
     require(reopened.desk().summary(rental::now()).available == 1, "reopened");
-    require(reopened.desk().summary(rental::now()).rent == 2160, "rent persisted");
+    require(reopened.desk().contracts().get(3).rent() == 1600, "rent persisted");
     std::cout << "Qt Widgets scenario passed\n";
 }

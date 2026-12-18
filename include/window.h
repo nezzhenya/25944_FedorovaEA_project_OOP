@@ -1,5 +1,5 @@
 #pragma once
-#include "controller.h"
+#include "storage.h"
 #include <QMainWindow>
 #include <array>
 
@@ -13,7 +13,7 @@ class QLabel;
 
 namespace rental {
 class Window final : public QMainWindow {
-    enum Page { Contracts, Equipment, People, Reports };
+    enum Page { Contracts, Equipment, People };
     struct View {
         QLineEdit* search = nullptr;
         QComboBox* filter = nullptr;
@@ -23,12 +23,12 @@ class Window final : public QMainWindow {
         int selected() const;
     };
     Controller app;
-    std::array<View, 4> views{};
+    std::array<View, 3> views{};
     QTabWidget* tabs = nullptr;
     QLabel *summary = nullptr, *message = nullptr, *clock = nullptr;
     QPushButton *mode = nullptr, *reset = nullptr, *historyReset = nullptr;
-    QPushButton *card = nullptr, *renew = nullptr, *take = nullptr, *pay = nullptr;
-    QPushButton *repair = nullptr, *issueItem = nullptr, *history = nullptr, *issuePerson = nullptr;
+    QPushButton *card = nullptr, *take = nullptr, *pay = nullptr;
+    QPushButton *issueItem = nullptr, *history = nullptr, *issuePerson = nullptr;
     std::array<QPushButton*, 2> edit{}, remove{};
     int clientFilter = 0;
     Minute lastUpdate = 0;
