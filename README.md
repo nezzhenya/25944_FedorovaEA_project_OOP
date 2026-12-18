@@ -8,7 +8,7 @@
 * Windows x64 и Visual Studio 2022 с компонентом «Разработка классических приложений на C++».
 * CMake 3.21 или новее.
 * Qt 6 с комплектом **MSVC 64-bit**. Выберите его в установщике Qt.
-* Интернет для первой сборки. CMake скачает исходники SQLite.
+* Интернет для первой сборки. CMake скачает исходники SQLite и GoogleTest.
 
 
 Откройте PowerShell в папке проекта с файлом `CMakeLists.txt`. Укажите путь к комплекту Qt MSVC x64, например `C:\Qt\6.8.3\msvc2022_64`.
@@ -59,4 +59,6 @@ $exe = Join-Path $PWD "build\Release\SportRental.exe"
 
 Модель, операции проката и расчёт штрафов собраны в [rental.cpp](source/rental.cpp). Схема SQLite, загрузка, сохранение и работа с демо-базой находятся в [storage.cpp](source/storage.cpp). Основное окно и формы находятся в [window.cpp](source/window.cpp) и [dialogs.cpp](source/dialogs.cpp). Тесты лежат в [source/tests](source/tests/).
 
-Для запуска только автономных тестов добавьте при настройке `-DRENTAL_GUI=OFF` и опустите `CMAKE_PREFIX_PATH`. Чтобы собрать приложение без тестов, добавьте `-DBUILD_TESTING=OFF`.
+Модульные тесты используют GoogleTest. Команда `ctest --test-dir build -C Release --output-on-failure` запускает каждый модульный тест и отдельный сценарий интерфейса Qt.
+
+Чтобы собрать только тесты логики и базы без Qt, добавьте при настройке `-DRENTAL_GUI=OFF` и опустите `CMAKE_PREFIX_PATH`. Чтобы собрать приложение без тестов, добавьте `-DBUILD_TESTING=OFF`.

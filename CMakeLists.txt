@@ -71,10 +71,19 @@ if(RENTAL_GUI)
 endif()
 
 if(BUILD_TESTING)
+    set(BUILD_GMOCK OFF CACHE BOOL "" FORCE)
+    set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
+    set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+    FetchContent_Declare(googletest
+        URL https://codeload.github.com/google/googletest/tar.gz/refs/tags/v1.17.0
+        URL_HASH SHA256=65fab701d9829d38cb77c14acdc431d2108bfdbf8979e40eb8ae567edf10b27c)
+    FetchContent_MakeAvailable(googletest)
+
     add_executable(rental_tests source/tests/rental_tests.cpp)
     target_include_directories(rental_tests PRIVATE source)
-    target_link_libraries(rental_tests PRIVATE rental_storage ${rental_sqlite})
-    add_test(NAME rental.offline COMMAND rental_tests)
+    target_link_libraries(rental_tests PRIVATE rental_storage ${rental_sqlite} GTest::gtest_main)
+    include(GoogleTest)
+    gtest_discover_tests(rental_tests DISCOVERY_MODE PRE_TEST)
 
     if(RENTAL_GUI)
         add_executable(rental_ui_tests source/tests/ui_tests.cpp)
