@@ -5,6 +5,7 @@
 #include <optional>
 #include <sqlite3.h>
 namespace rental::sql {
+// база(откр/закр), команды
 class Connection {
     std::unique_ptr<sqlite3, decltype(&sqlite3_close_v2)> db_{nullptr, sqlite3_close_v2};
 
@@ -26,6 +27,7 @@ public:
     }
     void exec(const char* sql) const { check(sqlite3_exec(get(), sql, nullptr, nullptr, nullptr)); }
 };
+// подтверждение изменений и откат, если ошибка
 class Transaction {
     const Connection& db_;
     bool active_ = true;
@@ -45,6 +47,8 @@ public:
         active_ = false;
     }
 };
+
+// запрос и чтение результата по строкам
 class Statement {
     const Connection& db_;
     std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)> stmt_{nullptr, sqlite3_finalize};

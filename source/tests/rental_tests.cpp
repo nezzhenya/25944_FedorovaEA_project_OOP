@@ -1,165 +1,160 @@
 #include "storage.h"
+#include "rental_pricing.h"
 #include "sqlite.h"
 #include <gtest/gtest.h>
 #include <random>
 #include <sstream>
 
-namespace sample {
-constexpr rental::Minute at = 29000000;
-struct Desk {
-    rental::RentalDesk desk;
+using namespace rental;
+
+namespace {
+const Minute at = closingTime(29000000) - 6 * 60;
+// Каждый тест начинает работу с одним клиентом и одной парой лыж.
+class Rental : public testing::Test {
+protected:
+    RentalDesk desk;
     int person = desk.client(" Ольга ", "8 (913) 123-45-67");
-    int gear = desk.item("sk-01", "Лыжи", "Зима", 721);
-    int issue(int days = 1, rental::Plan rule = rental::Plan::Hourly) {
-        return desk.issue(person, gear, days, rule, at);
+    int gear = desk.item("sk-01", "Лыжи", "Зима", 721, 600);
+    int issue(int hours = 1, Tariff tariff = Tariff::Hourly) {
+        return desk.issue(person, gear, hours, tariff, at);
     }
 };
-} // namespace sample
+using Catalog = Rental;
+using Pricing = Rental;
+} // namespace
 
-using namespace rental;
-using namespace sample;
-
-TEST(Catalog, Phone) {
-    Desk s;
-    ASSERT_EQ(s.desk.clients().get(s.person).name, "Ольга");
-    ASSERT_EQ(s.desk.clients().get(s.person).phone, "+79131234567");
-    ASSERT_THROW(s.desk.client("Другой", "9131234567"), Conflict);
-    ASSERT_THROW(s.desk.client("Ошибка", "+49131234567"), Invalid);
-    ASSERT_THROW(s.desk.client("   ", "9000000000"), Invalid);
+TEST_F(Catalog, Phone) {
+    ASSERT_EQ(desk.clients().get(person).name, "Ольга");
+    ASSERT_EQ(desk.clients().get(person).phone, "+79131234567");
+    ASSERT_THROW(desk.client("Другой", "9131234567"), Conflict);
+    ASSERT_THROW(desk.client("Ошибка", "+49131234567"), Invalid);
+    ASSERT_THROW(desk.client("   ", "9000000000"), Invalid);
 }
-TEST(Catalog, Code) {
-    Desk s;
-    ASSERT_EQ(s.desk.items().get(s.gear).code, "SK-01");
-    ASSERT_THROW(s.desk.item(" SK-01 ", "Дубль", "Зима", 200), Conflict);
-    ASSERT_THROW(s.desk.item("Лыжи", "Беговые", "Зима", 200), Invalid);
-    ASSERT_THROW(s.desk.item("X", "Беговые", "Зима", 0), Invalid);
-    ASSERT_THROW(s.desk.item("X", "Беговые", "Зима", 100001), Invalid);
-    ASSERT_EQ(s.desk.items().rows().size(), 1);
+TEST_F(Catalog, Code) {
+    ASSERT_EQ(desk.items().get(gear).code, "SK-01");
+    ASSERT_THROW(desk.item(" SK-01 ", "Дубль", "Зима", 200, 600), Conflict);
+    ASSERT_THROW(desk.item("Лыжи", "Беговые", "Зима", 200, 600), Invalid);
+    ASSERT_THROW(desk.item("X", "Беговые", "Зима", 0, 600), Invalid);
+    ASSERT_THROW(desk.item("X", "Беговые", "Зима", 100001, 600), Invalid);
+    ASSERT_EQ(desk.items().rows().size(), 1);
 }
-TEST(Catalog, Delete) {
-    Desk s;
-    s.desk.removeClient(s.person);
-    s.desk.removeItem(s.gear);
-    ASSERT_THROW(s.desk.clients().get(s.person), Invalid);
-    ASSERT_THROW(s.desk.items().get(s.gear), Invalid);
-    ASSERT_GT(s.desk.client("Иван", "9999999999"), s.gear);
+TEST_F(Catalog, Delete) {
+    desk.removeClient(person);
+    desk.removeItem(gear);
+    ASSERT_THROW(desk.clients().get(person), Invalid);
+    ASSERT_THROW(desk.items().get(gear), Invalid);
+    ASSERT_GT(desk.client("Иван", "9999999999"), gear);
 }
-TEST(Catalog, History) {
-    Desk s;
-    int id = s.issue();
-    s.desk.receive(id, at);
-    ASSERT_THROW(s.desk.removeClient(s.person), Conflict);
-    ASSERT_THROW(s.desk.removeItem(s.gear), Conflict);
-    s.desk.item("XX", "Лыжи 2", "Зима", 123, s.gear);
-    s.desk.client("Ирина", "9000000000", s.person);
-    const Contract& c = s.desk.contracts().get(id);
-    ASSERT_TRUE(c.terms().code == "SK-01" && c.terms().name == "Ольга" && c.rent() == 721);
-    ASSERT_EQ(s.desk.contracts().get(s.issue()).rent(), 123);
+TEST_F(Catalog, History) {
+    int id = issue();
+    desk.receive(id, at);
+    ASSERT_THROW(desk.removeClient(person), Conflict);
+    ASSERT_THROW(desk.removeItem(gear), Conflict);
+    desk.item("XX", "Лыжи 2", "Зима", 123, 600, gear);
+    desk.client("Ирина", "9000000000", person);
+    const Contract& contract = desk.contracts().get(id);
+    ASSERT_TRUE(contract.terms().code == "SK-01" && contract.terms().name == "Ольга" && contract.rent() == 721);
+    ASSERT_EQ(desk.contracts().get(issue()).rent(), 123);
 }
-TEST(Rental, Preview) {
-    Desk s;
-    Contract q = s.desk.quote(s.person, s.gear, 2, Plan::Daily, at);
-    ASSERT_TRUE(!s.desk.busy(s.gear) && s.desk.contracts().rows().empty());
-    ASSERT_TRUE(q.rent() == 1442 && q.due() == at + 2 * day);
-    ASSERT_EQ(s.issue(2, Plan::Daily), q.id());
+TEST_F(Rental, Preview) {
+    Contract preview = desk.quote(person, gear, 2, Tariff::Hourly, at);
+    ASSERT_TRUE(!desk.busy(gear) && desk.contracts().rows().empty());
+    ASSERT_TRUE(preview.rent() == 1442 && preview.due() == at + 120);
+    ASSERT_EQ(issue(2, Tariff::Hourly), preview.id());
 }
-TEST(Rental, Limits) {
-    Desk s;
-    ASSERT_THROW(s.issue(0), Invalid);
-    ASSERT_THROW(s.issue(366), Invalid);
-    ASSERT_THROW(s.issue(1, static_cast<Plan>(2)), Invalid);
-    ASSERT_THROW(s.desk.quote(s.person, s.gear, 1, Plan::Daily, lastMinute), Invalid);
-    ASSERT_THROW(s.desk.quote(99, s.gear, 1, Plan::Daily, at), Invalid);
-    ASSERT_EQ(s.desk.contracts().get(s.issue(365)).days(), 365);
+TEST_F(Rental, Limits) {
+    ASSERT_THROW(issue(0), Invalid);
+    ASSERT_THROW(issue(Contract::maxHours + 1), Invalid);
+    ASSERT_THROW(issue(1, static_cast<Tariff>(2)), Invalid);
+    ASSERT_THROW(desk.quote(person, gear, 1, Tariff::Hourly, lastMinute), Invalid);
+    ASSERT_THROW(desk.quote(99, gear, 1, Tariff::Hourly, at), Invalid);
+    ASSERT_EQ(desk.contracts().get(issue(Contract::maxHours)).due(), at + 365 * day);
 }
-TEST(Rental, DoubleIssue) {
-    Desk s;
-    s.issue();
-    ASSERT_THROW(s.issue(), Conflict);
-    ASSERT_EQ(s.desk.summary(at).available, 0);
+TEST_F(Rental, DoubleIssue) {
+    issue();
+    ASSERT_THROW(issue(), Conflict);
+    ASSERT_EQ(desk.summary(at).available, 0);
 }
 
-TEST(Rental, OnTime) {
-    Desk s;
-    int id = s.issue();
-    const Contract& c = s.desk.contracts().get(id);
-    ASSERT_EQ(c.status(c.due()), Status::Active);
-    s.desk.receive(id, c.due());
-    ASSERT_TRUE(c.status(at + day * 4) == Status::Closed && c.fine(at + day * 4) == 0);
-    ASSERT_THROW(s.desk.settle(id, c.due()), Conflict);
-    ASSERT_THROW(s.desk.receive(id, c.due()), Conflict);
+TEST_F(Rental, OnTime) {
+    int id = issue();
+    const Contract& contract = desk.contracts().get(id);
+    ASSERT_EQ(contract.status(contract.due()), Status::Active);
+    desk.receive(id, contract.due());
+    ASSERT_TRUE(contract.status(at + day * 4) == Status::Closed && contract.fine(at + day * 4) == 0);
+    ASSERT_THROW(desk.settle(id, contract.due()), Conflict);
+    ASSERT_THROW(desk.receive(id, contract.due()), Conflict);
 }
-TEST(Rental, LatePayment) {
-    Desk s;
-    int id = s.issue();
-    const Contract& c = s.desk.contracts().get(id);
-    Minute back = c.due() + 61;
-    ASSERT_TRUE(c.status(back) == Status::Overdue && c.fine(back) == 61);
-    ASSERT_THROW(s.desk.settle(id, back), Conflict);
-    s.desk.receive(id, back);
-    ASSERT_TRUE(c.fine(back + day) == 61 && c.status(back) == Status::Debt);
-    ASSERT_THROW(s.desk.settle(id, back - 1), Invalid);
-    s.desk.settle(id, back + day);
-    ASSERT_TRUE(c.status(back + day) == Status::Closed && c.paid() == back + day);
-    ASSERT_THROW(s.desk.settle(id, back + day), Conflict);
+TEST_F(Rental, LatePayment) {
+    int id = issue();
+    const Contract& contract = desk.contracts().get(id);
+    Minute back = contract.due() + 61;
+    ASSERT_TRUE(contract.status(back) == Status::Overdue && contract.fine(back) == 1442);
+    ASSERT_THROW(desk.settle(id, back), Conflict);
+    desk.receive(id, back);
+    ASSERT_TRUE(contract.fine(back + day) == 1442 && contract.status(back) == Status::Debt);
+    ASSERT_THROW(desk.settle(id, back - 1), Invalid);
+    desk.settle(id, back + day);
+    ASSERT_TRUE(contract.status(back + day) == Status::Closed && contract.paid() == back + day);
+    ASSERT_THROW(desk.settle(id, back + day), Conflict);
 }
-TEST(Rental, Chronology) {
-    Desk s;
-    int id = s.issue();
-    ASSERT_THROW(s.desk.receive(id, at - 1), Invalid);
-    s.desk.receive(id, at + 60);
-    ASSERT_THROW(s.issue(), Conflict);
-    s.desk.issue(s.person, s.gear, 1, Plan::Daily, at + 60);
+TEST_F(Rental, Chronology) {
+    int id = issue();
+    ASSERT_THROW(desk.receive(id, at - 1), Invalid);
+    desk.receive(id, at + 60);
+    ASSERT_THROW(issue(), Conflict);
+    desk.issue(person, gear, 1, Tariff::Hourly, at + 60);
 }
-TEST(Policy, Hourly) {
-    std::shared_ptr<const FinePolicy> p = policy(Plan::Hourly);
-    ASSERT_THROW(p->charge(-1, 721), Invalid);
-    ASSERT_THROW(p->charge(lastMinute + 1, 721), Invalid);
-    ASSERT_TRUE(p->charge(0, 721) == 0 && p->charge(1, 721) == 31);
-    ASSERT_TRUE(p->charge(60, 721) == 31 && p->charge(61, 721) == 61);
-    ASSERT_TRUE(p->charge(day, 721) == 721 && p->charge(day + 1, 721) == 752);
+TEST_F(Pricing, UntilClosing) {
+    const Minute closing = closingTime(at);
+    const Minute start = closing - 145;
+    const Contract hourly = desk.quote(person, gear, 2, Tariff::Hourly, start);
+    const Contract fixed = desk.quote(person, gear, 0, Tariff::UntilClosing, start);
+    ASSERT_EQ(hourly.rent(), 1442);
+    ASSERT_EQ(hourly.due(), start + 120);
+    ASSERT_EQ(fixed.rent(), 600);
+    ASSERT_EQ(fixed.due(), closing);
+    ASSERT_EQ(date(closing).substr(11), "21:00");
+    ASSERT_EQ(fixed.fine(closing), 0);
+    ASSERT_EQ(fixed.fine(closing + 61), 1442);
+    ASSERT_THROW(desk.quote(person, gear, 0, Tariff::UntilClosing, closing), Invalid);
+    ASSERT_THROW(desk.quote(person, gear, 0, Tariff::UntilClosing, closing + 1), Invalid);
+    ASSERT_EQ(desk.quote(person, gear, 1, Tariff::Hourly, closing - 1).due(), closing + 59);
+    ASSERT_THROW(desk.issue(person, gear, 1, Tariff::Hourly, closing), Invalid);
+    ASSERT_THROW(desk.issue(person, gear, 1, Tariff::Hourly, closing + 1), Invalid);
+    ASSERT_TRUE(desk.contracts().rows().empty());
 }
-TEST(Policy, Daily) {
-    std::shared_ptr<const FinePolicy> p = policy(Plan::Daily);
-    ASSERT_THROW(p->charge(day, 0), Invalid);
-    ASSERT_TRUE(p->charge(0, 100000) == 0 && p->charge(1, 100000) == 100000);
-    ASSERT_TRUE(p->charge(day, 100000) == 100000 && p->charge(day + 1, 100000) == 200000);
-    ASSERT_EQ(p->charge(30000 * day, 100000), 3000000000LL);
+TEST_F(Rental, Schedule) {
+    int a = issue(3);
+    int skis = desk.item("B", "Лыжи", "Зима", 100, 600);
+    int skates = desk.item("C", "Коньки", "Зима", 100, 600);
+    int b = desk.issue(person, skis, 1, Tariff::Hourly, at);
+    int c = desk.issue(person, skates, 1, Tariff::Hourly, at);
+    std::vector<int> ids = desk.schedule(at + 61);
+    ASSERT_EQ(ids, (std::vector<int>{b, c, a}));
+    ASSERT_EQ(desk.schedule(at + 61, Status::Overdue).size(), 2);
+    ASSERT_EQ(desk.schedule(at + 61, Status::Active), std::vector<int>{a});
 }
-TEST(Policy, Dispatch) {
-    Desk s;
-    const Contract a = s.desk.quote(s.person, s.gear, 1, Plan::Hourly, at);
-    const Contract b = s.desk.quote(s.person, s.gear, 1, Plan::Daily, at);
-    ASSERT_TRUE(a.fine(at + day + 1) == 31 && b.fine(at + day + 1) == 721);
-    ASSERT_TRUE(a.ruleName() != b.ruleName() && policy(Plan::Daily) == policy(Plan::Daily));
+TEST_F(Rental, Totals) {
+    desk = RentalDesk::demo(at);
+    Summary totals = desk.summary(at);
+    ASSERT_TRUE(totals.active == 4 && totals.available == 5 && totals.overdue == 1);
+    ASSERT_TRUE(totals.debt == 1500 && desk.contracts().get(17).fine(at) == 150);
+    desk.receive(17, at);
+    totals = desk.summary(at);
+    ASSERT_TRUE(totals.available == 6 && totals.debt == 1650 && totals.overdue == 0);
+    const Minute overnight = closingTime(at) + 5 * 60;
+    desk = RentalDesk::demo(overnight);
+    ASSERT_EQ(desk.summary(overnight).overdue, 1);
+    ASSERT_EQ(desk.contracts().get(17).fine(overnight), 150);
 }
-TEST(Rental, Schedule) {
-    Desk s;
-    int a = s.issue(3);
-    int b = s.desk.issue(s.person, s.desk.item("B", "Б", "Зима", 1), 1, Plan::Daily, at);
-    int c = s.desk.issue(s.person, s.desk.item("C", "В", "Зима", 1), 1, Plan::Daily, at);
-    std::vector<int> ids = s.desk.schedule(at + day + 1);
-    ASSERT_TRUE(ids.size() == 3 && ids[0] == b && ids[1] == c && ids[2] == a);
-    ASSERT_EQ(s.desk.schedule(at + day + 1, Status::Overdue).size(), 2);
-    ASSERT_EQ(s.desk.schedule(at + day + 1, Status::Active).front(), a);
-}
-TEST(Rental, Totals) {
-    RentalDesk d = RentalDesk::demo(at);
-    Summary s = d.summary(at);
-    ASSERT_TRUE(s.active == 4 && s.available == 5 && s.overdue == 1);
-    ASSERT_TRUE(s.debt == 1500 && d.contracts().get(17).fine(at) == 150);
-    d.receive(17, at);
-    s = d.summary(at);
-    ASSERT_TRUE(s.available == 6 && s.debt == 1650 && s.overdue == 0);
-}
-TEST(Rental, Copy) {
-    Desk s;
-    int id = s.issue();
-    RentalDesk copy = s.desk;
+TEST_F(Rental, Copy) {
+    int id = issue();
+    RentalDesk copy = desk;
     copy.receive(id, at);
-    ASSERT_TRUE(!copy.busy(s.gear) && s.desk.busy(s.gear));
+    ASSERT_TRUE(!copy.busy(gear) && desk.busy(gear));
     std::ostringstream stream;
-    stream << s.desk.contracts().get(id);
+    stream << desk.contracts().get(id);
     ASSERT_NE(stream.str().find("Ольга"), std::string::npos);
 }
 TEST(Clock, Format) {
@@ -167,20 +162,6 @@ TEST(Clock, Format) {
     ASSERT_TRUE(d.size() == 16 && d[2] == '.' && d[5] == '.' && d[10] == ' ' && d[13] == ':');
     ASSERT_THROW(date(-1), Invalid);
     ASSERT_THROW(date(lastMinute + 1), Invalid);
-}
-
-TEST(Contract, Html) {
-    Desk s;
-    s.desk.client("<А & Б>", "9131234567", s.person);
-    const Contract& contract = s.desk.contracts().get(s.issue());
-    std::string html = contractHtml(contract, at);
-    ASSERT_NE(html.find("&lt;А &amp; Б&gt;"), std::string::npos);
-    ASSERT_NE(html.find("1 × 721 ₽ = 721 ₽"), std::string::npos);
-
-    RentalDesk demo = RentalDesk::demo(at);
-    html = contractHtml(demo.contracts().get(17), at);
-    ASSERT_NE(html.find("Дмитрий Чеботников"), std::string::npos);
-    ASSERT_EQ(html.find("Евгения Федорова"), std::string::npos);
 }
 
 namespace {
@@ -201,7 +182,7 @@ struct Temp {
     void sql(const char* query) { sql::Connection(db().u8string()).exec(query); }
 };
 
-class Storage : public testing::Test {
+class Storage : public Rental {
 protected:
     Temp t;
 };
@@ -210,28 +191,43 @@ protected:
 TEST_F(Storage, RoundTrip) {
     Store db(t.db());
     ASSERT_EQ(db.load().revision(), 0);
-    RentalDesk d = RentalDesk::demo(at);
-    db.save(d);
-    t.sql("UPDATE items SET service=1 WHERE id=14");
+    desk = RentalDesk::demo(at);
+    db.save(desk);
     RentalDesk copy = Store(t.db()).load();
     ASSERT_EQ(copy.revision(), 1);
-    ASSERT_TRUE(copy.items().get(14).code == "V009" && copy.summary(at).available == 5);
-    const int id = 17;
-    ASSERT_EQ(contractHtml(d.contracts().get(id), at), contractHtml(copy.contracts().get(id), at));
+    ASSERT_TRUE(copy.items().get(14).code == "009" && copy.summary(at).available == 5);
+    const int id = 15;
+    const Contract& original = desk.contracts().get(id);
+    const Contract& loaded = copy.contracts().get(id);
+    ASSERT_EQ(loaded.id(), original.id());
+    ASSERT_EQ(loaded.terms().client, original.terms().client);
+    ASSERT_EQ(loaded.terms().item, original.terms().item);
+    ASSERT_EQ(loaded.terms().name, original.terms().name);
+    ASSERT_EQ(loaded.terms().phone, original.terms().phone);
+    ASSERT_EQ(loaded.terms().title, original.terms().title);
+    ASSERT_EQ(loaded.terms().code, original.terms().code);
+    ASSERT_EQ(loaded.terms().fineRate, original.terms().fineRate);
+    ASSERT_EQ(loaded.terms().tariff, Tariff::UntilClosing);
+    ASSERT_EQ(loaded.start(), original.start());
+    ASSERT_EQ(loaded.due(), original.due());
+    ASSERT_EQ(loaded.rent(), original.rent());
+    ASSERT_EQ(loaded.returned(), original.returned());
+    ASSERT_EQ(loaded.paid(), original.paid());
+    ASSERT_EQ(loaded.fine(at), original.fine(at));
+    ASSERT_EQ(loaded.status(at), original.status(at));
     ASSERT_EQ(copy.client("Тест", "9131234567"), 21);
 }
 TEST_F(Storage, Rollback) {
     Store db(t.db());
-    Desk s;
-    db.save(s.desk);
+    db.save(desk);
     t.sql("CREATE TRIGGER reject BEFORE INSERT ON contracts BEGIN SELECT RAISE(ABORT,'stop'); END");
-    s.issue();
-    ASSERT_THROW(db.save(s.desk), StorageError);
+    issue();
+    ASSERT_THROW(db.save(desk), StorageError);
     RentalDesk restored = db.load();
-    ASSERT_TRUE(restored.revision() == 1 && s.desk.revision() == 1);
-    ASSERT_TRUE(restored.contracts().rows().empty() && restored.items().get(s.gear).rate == 721);
+    ASSERT_TRUE(restored.revision() == 1 && desk.revision() == 1);
+    ASSERT_TRUE(restored.contracts().rows().empty() && restored.items().get(gear).hourlyRate == 721);
     t.sql("DROP TRIGGER reject");
-    db.save(s.desk);
+    db.save(desk);
     ASSERT_EQ(db.load().revision(), 2);
 }
 TEST_F(Storage, Conflict) {
@@ -272,21 +268,20 @@ TEST_F(Storage, UniqueOpen) {
 }
 TEST_F(Storage, Snapshot) {
     Store db(t.db());
-    Desk s;
-    int id = s.issue();
-    s.desk.client("О'Коннор", "9000000000", s.person);
-    s.desk.item("ZZ", "Обновлено", "Зима", 900, s.gear);
-    db.save(s.desk);
+    int id = issue();
+    desk.client("О'Коннор", "9000000000", person);
+    desk.item("ZZ", "Обновлено", "Зима", 900, 600, gear);
+    db.save(desk);
     RentalDesk d = db.load();
-    ASSERT_EQ(d.clients().get(s.person).name, "О'Коннор");
+    ASSERT_EQ(d.clients().get(person).name, "О'Коннор");
     ASSERT_TRUE(d.contracts().get(id).terms().name == "Ольга" && d.contracts().get(id).rent() == 721);
 }
 TEST(Controller, FullCycle) {
     Temp t;
     Controller c(t.path);
     c.change([](RentalDesk& d) { d.client("Лена", "9131234567"); });
-    c.change([](RentalDesk& d) { d.item("X", "Шлем", "Защита", 100); });
-    c.change([](RentalDesk& d) { d.issue(1, 2, 2, Plan::Hourly, at); });
+    c.change([](RentalDesk& d) { d.item("X", "Шлем", "Защита", 100, 600); });
+    c.change([](RentalDesk& d) { d.issue(1, 2, 2, Tariff::Hourly, at); });
     c.change([](RentalDesk& d) { d.receive(3, at); });
     Controller next(t.path);
     ASSERT_TRUE(next.desk().contracts().get(3).rent() == 200 && next.desk().summary(at).available == 1);

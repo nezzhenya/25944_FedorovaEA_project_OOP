@@ -51,7 +51,7 @@ else()
         target_link_options(rental_options INTERFACE -fsanitize=address,undefined)
     endif()
 endif()
-add_library(rental_core STATIC source/rental.cpp)
+add_library(rental_core STATIC source/rental.cpp source/rental_pricing.cpp)
 target_include_directories(rental_core PUBLIC include)
 target_link_libraries(rental_core PUBLIC rental_options)
 

@@ -10,8 +10,9 @@ inline QString text(const std::string& value) {
 QString rub(Money amount);
 bool confirm(QWidget* owner, const QString& title, const QString& question, const QString& action);
 void reportError(QWidget* owner, const std::exception& error);
-/// return the saved id, or 0 on cancel
-int editRecord(QWidget* owner, Controller& app, bool person, int id);
+/// При отмене форма возвращает 0, при сохранении — номер записи.
+int editClient(QWidget* owner, Controller& app, int id);
+int editItem(QWidget* owner, Controller& app, int id);
 int issue(QWidget* owner, Controller& app, int client = 0, int item = 0);
 bool receive(QWidget* owner, Controller& app, int id);
 void details(QWidget* owner, const RentalDesk& desk, int id);

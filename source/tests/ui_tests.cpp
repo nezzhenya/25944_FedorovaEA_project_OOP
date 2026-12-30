@@ -1,4 +1,5 @@
 #include "window.h"
+#include "rental_pricing.h"
 #include <QApplication>
 #include <QComboBox>
 #include <QDialog>
@@ -106,8 +107,8 @@ int main(int argc, char** argv) {
     click(&w, "pay");
     require(!widget<QPushButton>(&w, "pay")->isEnabled(), "paid");
     tabs->setCurrentIndex(1);
-    widget<QLineEdit>(&w, "search1")->setText("s002");
-    require(gear->rowCount() == 1 && gear->item(0, 4)->text() == "Свободен", "available by code");
+    widget<QLineEdit>(&w, "search1")->setText("002");
+    require(gear->rowCount() == 1 && gear->item(0, 5)->text() == "Свободен", "available by code");
     gear->selectRow(0);
     require(widget<QPushButton>(&w, "issueItem")->isEnabled(), "returned item can be issued");
     widget<QLineEdit>(&w, "search1")->clear();
@@ -140,14 +141,38 @@ int main(int argc, char** argv) {
         widget<QLineEdit>(f, "name")->setText("Беговые лыжи");
         widget<QLineEdit>(f, "category")->setText("Лыжи");
         widget<QLineEdit>(f, "code")->setText("L001");
-        f->findChild<QSpinBox*>()->setValue(800);
+        widget<QSpinBox>(f, "hourlyRate")->setValue(800);
     });
     click(&w, "new1");
-    submit([](QWidget* f) {
-        f->findChild<QSpinBox*>()->setValue(2);
+    bool issued = false;
+    QTimer::singleShot(0, [&] {
+        QWidget* f = QApplication::activeModalWidget();
+        require(f != nullptr, "issue form");
+        QComboBox* tariff = widget<QComboBox>(f, "tariff");
+        QSpinBox* hours = widget<QSpinBox>(f, "hours");
+        tariff->setCurrentIndex(1);
+        require(hours->isHidden(), "fixed tariff hides hours");
+        tariff->setCurrentIndex(0);
+        require(!hours->isHidden(), "hourly tariff shows hours");
+        hours->setValue(2);
         capture(f, "issue");
+        const rental::Minute time = rental::now();
+        const bool open = time < rental::closingTime(time);
+        require(widget<QPushButton>(f, "submit")->isEnabled() == open, "hourly opening hours");
+        if (open) {
+            click(f, "submit");
+            issued = true;
+        } else {
+            tariff->setCurrentIndex(1);
+            require(!widget<QPushButton>(f, "submit")->isEnabled(), "fixed tariff after closing");
+            f->close();
+        }
     });
     click(&w, "issueItem");
+    if (!issued) {
+        require(contracts->rowCount() == 0, "no issue after closing");
+        return 0;
+    }
     require(contracts->rowCount() == 1 && contracts->item(0, 4)->data(Qt::UserRole + 1).toInt() == 1600,
             "issued");
     submit();

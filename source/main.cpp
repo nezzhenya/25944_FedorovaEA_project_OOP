@@ -1,6 +1,5 @@
 #include "window.h"
 #include <QApplication>
-#include <QDir>
 #include <QLocale>
 #include <QMessageBox>
 #include <QStandardPaths>
@@ -19,7 +18,7 @@ int main(int argc, char** argv) {
             folder = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
         if (folder.isEmpty())
             throw rental::StorageError("Не найдена папка для базы.");
-        rental::Window window(std::filesystem::u8path(folder.toUtf8().toStdString()));
+        rental::Window window(std::filesystem::u8path(folder.toStdString()));
         window.show();
         return app.exec();
     } catch (const std::exception& e) {
